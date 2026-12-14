@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="ta">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>StitchPro</title>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  </head>
+  <body style="margin:0;background:#0f172a;color:#f8fafc;font-family:system-ui,sans-serif;">
+    <div id="root"></div>
+
+    <script type="text/babel">
+      const { useEffect, useState } = React;
+      const sb = window.supabase.createClient(
+        "https://aswvnawuosgmopyiqpld.supabase.co",
+        "sb_publishable_Ops9fqdMkGhadgHUe3ZVrA_zOuV6ksx"
+      );
+
+      function App() {
+        const [lang, setLang] = useState("ta");
+        const [role, setRole] = useState("customer");
+        const [msg, setMsg] = useState("");
+        const [km, setKm] = useState(4);
+        const [baseFare, setBaseFare] = useState(350);
+        const [brand, setBrand] = useState("Juki");
+        const [machineType, setMachineType] = useState("Industrial Single Needle");
+
+        const [users, setUsers] = useState([
+          { id: "1", full_name: "Karthik Customer", role: "customer", wallet_balance: 0, is_blocked: false },
+          { id: "2", full_name: "Murugan Mechanic", role: "mechanic", wallet_balance: 650, commission_rate: 12, is_blocked: false },
+          { id: "3", full_name: "Admin Owner", role: "admin", wallet_balance: 0, is_blocked: false },
+        ]);
+        const [items, setItems] = useState([
+          { id: "101", title: "Industrial Rotary Hook Set", price: 480 },
+        ]);
+        const [jobs, setJobs] = useState([]);
+
+        async function loadData() {
+          const [u, c, j] = await Promise.all([
+            sb.from("profiles").select("*"),
+            sb.from("catalog_items").select("*"),
+            sb.from("service_jobs").select("*"),
+          ]);
+          if (u.data && u.data.length) setUsers(u.data);
+          if (c.data && c.data.length) setItems(c.data);
+          if (j.data) setJobs(j.data);
+        }
+
+        useEffect(() => {
+          loadData();
+        }, []);
+
+        const petrolFee = km * 5;
+        const total = baseFare + petrolFee;
+        const mech = users.find((x) => x.role === "mechanic");
+
+        async function handleBook(e) {
+          e.preventDefault();
+          const startOtp = String(Math.floor(1000 + Math.random() * 9000));
+          const endOtp = String(Math.floor(1000 + Math.random() * 9000));
+          const { error } = await sb.from("service_jobs").insert({
+            brand,
+            machine_type: machineType,
+            distance_km: km,
+            petrol_fee: petrolFee,
+            base_amount: baseFare,
+            start_otp: startOtp,
+            end_otp: endOtp,
+            status: "searching",
+          });
+          if (error) setMsg("Error: " + error.message);
+          else {
+            setMsg(
+              lang === "ta"
+                ? `புக்கிங் முடிந்தது! Start OTP: ${startOtp} | End OTP: ${endOtp}`
+                : `Booked! Start OTP: ${startOtp} | End OTP: ${endOtp}`
+            );
+            loadData();
+          }
+        }
+
+        async function acceptJob(id) {
+          await sb.from("service_jobs").update({ status: "en_route" }).eq("id", id);
+          setMsg(lang === "ta" ? "ஜாப் ஏற்கப்பட்டது!" : "Job accepted!");
+          loadData();
+        }
+
+        async function completeJob(job) {
+          const gross = Number(job.base_amount || 0) + Number(job.petrol_fee || 0);
+          const cut = Math.round(gross * 0.12);
+          const net = gross - cut;
+          await sb.from("service_jobs").update({ status: "completed" }).eq("id", job.id);
+          if (mech) {
+            await sb
+              .from("profiles")
+              .update({ wallet_balance: Number(mech.wallet_balance || 0) + net })
+              .eq("id", mech.id);
+          }
+          setMsg(lang === "ta" ? `ஜாப் முடிந்தது! Net Wallet +₹${net}` : `Completed! Net Wallet +₹${net}`);
+          loadData();
+        }
+
+        return (
+          <div style={{ padding: 14, maxWidth: 640, margin: "0 auto" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid #334155", paddingBottom: 10 }}>
+              <div>
+                <h2 style={{ margin: 0 }}>StitchPro</h2>
+                <div style={{ fontSize: 12, color: "#4ade80" }}>
+                  ● {lang === "ta" ? "Supabase இணைக்கப்பட்டது" : "Supabase Live"} • Wallet ₹{mech?.wallet_balance ?? 0}
+                </div>
+              </div>
+              <button onClick={() => setLang(lang === "ta" ? "en" : "ta")} style={{ padding: "6px 12px", borderRadius: 6, background: "#1e293b", color: "#fff", border: "1px solid #475569" }}>
+                {lang === "ta" ? "English" : "தமிழ்"}
+              </button>
+            </div>
+
+            {msg && <div style={{ marginTop: 10, padding: 8, borderRadius: 6, background: "#1e3a8a", fontSize: 13 }}>{msg}</div>}
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6, marginTop: 12 }}>
+              {["customer", "mechanic", "admin"].map((r) => (
+                <button
+                  key={r}
+                  onClick={() => setRole(r)}
+                  style={{
+                    padding: 8,
+                    borderRadius: 6,
+                    background: role === r ? "#2563eb" : "#1e293b",
+                    color: "#fff",
+                    border: "1px solid #334155",
+                    fontWeight: 600,
+                  }}
+                >
+                  {r === "customer" ? (lang === "ta" ? "வாடிக்கையாளர்" : "Customer")
+                    : r === "mechanic" ? (lang === "ta" ? "மெக்கானிக்" : "Mechanic")
+                    : (lang === "ta" ? "அட்மின்" : "Admin")}
+                </button>
+              ))}
+            </div>
+
+            {role === "customer" && (
+              <form onSubmit={handleBook} style={{ marginTop: 12, padding: 12, borderRadius: 8, background: "#1e293b", border: "1px solid #334155" }}>
+                <h3 style={{ marginTop: 0 }}>{lang === "ta" ? "மெஷின் சர்வீஸ் புக்கிங்" : "Book Machine Repair"}</h3>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                  <div>
+                    <label style={{ fontSize: 12 }}>{lang === "ta" ? "பிராண்ட்" : "Brand"}</label>
+                    <select value={brand} onChange={(e) => setBrand(e.target.value)} style={{ width: "100%", padding: 6, borderRadius: 6, background: "#0f172a", color: "#fff", border: "1px solid #475569" }}>
+                      <option>Juki</option>
+                      <option>Brother</option>
+                      <option>Jack</option>
+                      <option>Yamato</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label style={{ fontSize: 12 }}>{lang === "ta" ? "மெஷின் வகை" : "Machine Type"}</label>
+                    <input value={machineType} onChange={(e) => setMachineType(e.target.value)} style={{ width: "100%", padding: 6, borderRadius: 6, background: "#0f172a", color: "#fff", border: "1px solid #475569" }} />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: 12 }}>{lang === "ta" ? "தூரம் (கி.மீ): " : "Distance (km): "}{km}</label>
+                    <input type="range" min={1} max={30} value={km} onChange={(e) => setKm(Number(e.target.value))} style={{ width: "100%" }} />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: 12 }}>{lang === "ta" ? "அடிப்படை ₹" : "Base ₹"}</label>
+                    <input type="number" value={baseFare} onChange={(e) => setBaseFare(Number(e.target.value))} style={{ width: "100%", padding: 6, borderRadius: 6, background: "#0f172a", color: "#fff", border: "1px solid #475569" }} />
+                  </div>
+                </div>
+                <div style={{ marginTop: 8, fontSize: 13, color: "#4ade80" }}>
+                  {lang === "ta" ? `பெட்ரோல் (₹5/கி.மீ): ₹${petrolFee} | மொத்தம்: ₹${total}` : `Petrol (₹5/km): ₹${petrolFee} | Total: ₹${total}`}
+                </div>
+                <button type="submit" style={{ marginTop: 10, width: "100%", padding: 10, borderRadius: 6, background: "#16a34a", color: "#fff", border: "none", fontWeight: 700 }}>
+                  {lang === "ta" ? "புக்கிங் உறுதி செய்" : "Confirm Booking"}
+                </button>
+              </form>
+            )}
+
+            <h3 style={{ marginTop: 16 }}>{lang === "ta" ? "சர்வீஸ் ஜாப்கள்" : "Service Jobs"} ({jobs.length})</h3>
+            {jobs.map((j) => (
+              <div key={j.id} style={{ padding: 10, borderRadius: 8, background: "#1e293b", border: "1px solid #334155", marginBottom: 8, fontSize: 13 }}>
+                <div><strong>{j.brand} — {j.machine_type}</strong> ({j.status})</div>
+                <div style={{ marginTop: 4, fontSize: 12, color: "#cbd5e1" }}>
+                  Base ₹{j.base_amount} + Petrol ₹{j.petrol_fee} | Start OTP: <strong>{j.start_otp}</strong> | End OTP: <strong>{j.end_otp}</strong>
+                </div>
+                <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                  {role === "mechanic" && j.status === "searching" && (
+                    <button onClick={() => acceptJob(j.id)} style={{ padding: "5px 10px", borderRadius: 6, background: "#2563eb", color: "#fff", border: "none" }}>
+                      {lang === "ta" ? "ஜாப் எடு" : "Accept"}
+                    </button>
+                  )}
+                  {role === "mechanic" && j.status !== "completed" && (
+                    <button onClick={() => completeJob(j)} style={{ padding: "5px 10px", borderRadius: 6, background: "#16a34a", color: "#fff", border: "none" }}>
+                      {lang === "ta" ? "முடி" : "Complete"}
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+
+            <h3 style={{ marginTop: 16 }}>{lang === "ta" ? "பொருட்கள்" : "Catalog"} ({items.length})</h3>
+            {items.map((it) => (
+              <div key={it.id} style={{ padding: 8, borderRadius: 6, background: "#1e293b", marginBottom: 6, fontSize: 13 }}>
+                {it.title} — <strong style={{ color: "#4ade80" }}>₹{it.price}</strong>
+              </div>
+            ))}
+          </div>
+        );
+      }
+
+      ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+    </script>
+  </body>
+</html>
